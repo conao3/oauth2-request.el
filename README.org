@@ -1,11 +1,14 @@
-#+title: oauth2-request.el
 #+author: Naoya Yamashita
 
-[[https://github.com/conao3/oauth2-request.el][https://raw.githubusercontent.com/conao3/files/master/blob/headers/png/oauth2-request.el.png]]
+#+html: <p align="center"><img src="docs/assets/banner.png" alt="oauth2-request.el: Make OAuth2 authenticated HTTP requests from Emacs" width="880"></p>
 
-[[https://github.com/conao3/oauth2-request.el/blob/master/LICENSE][https://img.shields.io/github/license/conao3/oauth2-request.el.svg?style=flat-square]]
-[[https://github.com/conao3/oauth2-request.el/releases][https://img.shields.io/github/tag/conao3/oauth2-request.el.svg?style=flat-square]]
-[[https://github.com/conao3/oauth2-request.el/actions][https://github.com/conao3/oauth2-request.el/workflows/Main%20workflow/badge.svg]]
+#+html: <p align="center"><strong>Make OAuth2 authenticated HTTP requests from Emacs</strong></p>
+
+#+html: <p align="center"><a href="https://github.com/conao3/oauth2-request.el/actions/workflows/test.yml"><img src="https://github.com/conao3/oauth2-request.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/oauth2-request.el"><img src="https://img.shields.io/static/v1?label=elispore&amp;message=oauth2-request.el&amp;color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/oauth2-request.el" alt="License"></a> <a href="oauth2-request.el"><img src="https://img.shields.io/badge/Emacs-27.1%2B-7F5AB6" alt="Emacs 27.1+"></a> <a href="https://github.com/conao3/oauth2-request.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/oauth2-request.el?style=flat" alt="GitHub stars"></a></p>
+
+#+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#api-reference">API Reference</a> | <a href="#license">License</a></p>
+
+#+html: <h1>oauth2-request.el</h1>
 
 An Emacs package that combines [[https://elpa.gnu.org/packages/oauth2.html][oauth2]] and [[https://github.com/tkf/emacs-request][request]] to provide a straightforward interface for making authenticated HTTP requests to OAuth2-protected APIs.
 
