@@ -52,27 +52,33 @@ Clone this repository and add it to your load-path:
 
 ** Step 1: Obtain an OAuth2 Token
 
-Use the =oauth2= package to authenticate and store your token:
+Use the =oauth2= package to authenticate and store your token. Supply the
+authorization URL, token URL, scope, and registered redirect URI from your
+provider. Use the API hostname when acquiring the token so requests to that
+host can reuse it until it expires.
 
 #+begin_src emacs-lisp
 (setq my-token
-      (let ((auth-url "https://accounts.google.com/o/oauth2/auth")
-            (token-url "https://www.googleapis.com/oauth2/v3/token")
-            (client-id "YOUR-CLIENT-ID.apps.googleusercontent.com")
-            (client-secret "YOUR-CLIENT-SECRET")
-            (scope "https://www.googleapis.com/auth/calendar"))
-        (oauth2-auth-and-store auth-url token-url scope client-id client-secret)))
+      (oauth2-auth-and-store "https://login.example.com/authorize"
+                             "https://login.example.com/token"
+                             "read"
+                             "YOUR-CLIENT-ID"
+                             (getenv "OAUTH_CLIENT_SECRET")
+                             "https://app.example.com/callback"
+                             nil nil "api.example.com" t))
 #+end_src
+
+Keep the client secret outside your Emacs configuration. The =oauth2=
+package manages the token store and its encryption through =plstore=.
 
 ** Step 2: Make Authenticated Requests
 
 Use =oauth2-request= for asynchronous requests:
 
 #+begin_src emacs-lisp
-(oauth2-request my-token "https://www.googleapis.com/calendar/v3/users/me/calendarList"
-  :complete (cl-function
-             (lambda (&key response &allow-other-keys)
-               (message "Response: %s" (request-response-data response)))))
+(oauth2-request my-token "https://api.example.com/endpoint"
+  :success (lambda (&rest result)
+             (message "Response: %s" (plist-get result :data))))
 #+end_src
 
 Use =oauth2-request-synchronously= for synchronous requests:
@@ -93,6 +99,12 @@ Make an asynchronous OAuth2-authenticated HTTP request.
 - =token= - An =oauth2-token= object from =oauth2-auth-and-store=
 - =url= - The API endpoint URL
 - =args= - Any arguments accepted by the =request= function
+
+The wrapper sets the Bearer =Authorization= header and rejects a caller-supplied
+header with that name. Failure to obtain a usable access token signals a user
+error before any API request. API responses and callbacks follow =request=
+semantics. Avoid logging the entire response object, which includes request
+headers.
 
 ** oauth2-request-synchronously (token url &rest args)
 

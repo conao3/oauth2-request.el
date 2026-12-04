@@ -28,24 +28,18 @@
 ;; Sample usage:
 
 ;;   (setq token
-;;         (let ((auth-url "https://accounts.google.com/o/oauth2/auth")
-;;               (token-url "https://www.googleapis.com/oauth2/v3/token")
+;;         (let ((auth-url "https://login.example.com/authorize")
+;;               (token-url "https://login.example.com/token")
 ;;               (client-id "YOUR_CLIENT_ID")
-;;               (client-secret "xxxxxxxxxxxxxxxxxxxxxxxx")
-;;               (scope "https://www.googleapis.com/auth/calendar"))
+;;               (client-secret (getenv "OAUTH_CLIENT_SECRET"))
+;;               (scope "read"))
 ;;           (oauth2-auth-and-store
-;;            auth-url token-url scope client-id client-secret)))
+;;            auth-url token-url scope client-id client-secret
+;;            "https://app.example.com/callback" nil nil "api.example.com" t)))
 
-;;   (oauth2-request token
-;;       "https://www.googleapis.com/calendar/v3/users/me/calendarList"
-;;     :complete (cl-function
-;;                (lambda (&key response &allow-other-keys)
-;;                  (with-current-buffer
-;;                      (generate-new-buffer "*oauth2-request*")
-;;                    (insert (pp-to-string response))
-;;                    (newline)
-;;                    (insert (request-response-data response))
-;;                    (display-buffer (current-buffer))))))
+;;   (oauth2-request token "https://api.example.com/endpoint"
+;;     :success (lambda (&rest result)
+;;                (message "%s" (plist-get result :data))))
 
 
 ;;; Code:
@@ -53,6 +47,7 @@
 (require 'gv)
 (require 'oauth2)
 (require 'request)
+(require 'url-parse)
 
 (defgroup oauth2-request nil
   "OAuth2 `request' package interface."
@@ -73,37 +68,44 @@
                           (setcar ,p ,val)
                         ,(funcall setter `(cons ,key (cons ,val ,getter)))))))))))
 
-(defvar oauth--token-data)
-
 ;;;###autoload
 (defun oauth2-request (token url &rest args)
-  "OAuth2 `request', enhanced `oauth2-url-retrieve'.
-
-TOKEN is `oauth2-token'.  ARGS are `request' argument.
-  (URL &rest settings
-             &key
-             (params nil)
-             (data nil)
-             (headers nil)
-             (encoding 'utf-8)
-             (error nil)
-             (sync nil)
-             (response (make-request-response))
-             &allow-other-keys)."
+  "Send an OAuth2-authenticated `request' to URL using TOKEN.
+TOKEN is an `oauth2-token'.  ARGS are keyword arguments to `request',
+except that the :headers alist cannot include Authorization.
+Signal a user error if no usable access token can be obtained.
+Return the response object from `request'."
   (declare (indent 2))
-  (oauth2-refresh-access token)
   (let ((headers (oauth2-request-plist-get args :headers))
-        (oauth--token-data (cons token url)))
-    (when (alist-get "Authorization" headers)
-      (error "Don't specify an Authorization slot"))
-    (setf (oauth2-request-plist-get args :headers)
-          (oauth2-extra-headers headers))
-    (apply #'request url args)))
+        (host (url-host (url-generic-parse-url url))))
+    (when (assoc-string "Authorization" headers t)
+      (user-error "Do not supply an Authorization header"))
+    (unless host
+      (user-error "The request URL must include a host"))
+    (let* ((oauth2-debug nil)
+           (refreshed (oauth2-refresh-access token host))
+           (access-token
+            (when refreshed
+              ;; The access-token slot may refer to a different host.
+              (or (plist-get
+                   (plist-get (oauth2-token-request-cache refreshed) (intern host))
+                   :access-token)
+                  (oauth2-token-access-token refreshed)))))
+      (unless (and (stringp access-token)
+                   (string-match-p "\\`[A-Za-z0-9._~+/-]+=*\\'" access-token))
+        (user-error "OAuth2 did not provide a usable access token"))
+      (setf (oauth2-request-plist-get args :headers)
+            (cons (cons "Authorization" (concat "Bearer " access-token))
+                  headers))
+      ;; The curl backend can log the complete Authorization header.
+      (let ((request-log-level -1)
+            (request-message-level -1))
+        (apply #'request url args)))))
 
 ;;;###autoload
 (defun oauth2-request-synchronously (token url &rest args)
-  "OAuth2 `request', enhanced `oauth2-url-retrieve-synchronously'.
-See `oauth2-request' for TOKEN, URL, ARGS documentation."
+  "Send a synchronous OAuth2 request to URL using TOKEN.
+See `oauth2-request' for the supported keyword arguments ARGS."
   (setf (oauth2-request-plist-get args :sync) t)
   (apply #'oauth2-request token url args))
 
