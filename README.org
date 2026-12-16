@@ -17,7 +17,8 @@ An Emacs package that combines [[https://elpa.gnu.org/packages/oauth2.html][oaut
 - Seamless integration of OAuth2 authentication with the request library
 - Automatic token refresh handling
 - Both asynchronous and synchronous request methods
-- Full access to request library options (headers, params, data, etc.)
+- Pass through request library options (headers, params, data, etc.)
+- Optional HTTPS requirement and separate errors for invalid requests and token failures
 
 * Requirements
 
@@ -100,15 +101,36 @@ Make an asynchronous OAuth2-authenticated HTTP request.
 - =url= - The API endpoint URL
 - =args= - Any arguments accepted by the =request= function
 
-The wrapper sets the Bearer =Authorization= header and rejects a caller-supplied
-header with that name. Failure to obtain a usable access token signals a user
-error before any API request. API responses and callbacks follow =request=
+Use an absolute HTTP(S) URL without embedded credentials. The wrapper adds
+the Bearer =Authorization= header and rejects a caller-supplied header with
+that name, regardless of case. Supply =:headers= at most once, as an alist
+with string names and values. The wrapper does not modify your headers or
+keyword arguments.
+
+Use HTTPS for endpoints carrying real tokens. To disallow HTTP for the
+initial API URL, set =oauth2-request-require-https= to =t=:
+
+#+begin_src emacs-lisp
+(setq oauth2-request-require-https t)
+#+end_src
+
+This option does not change the redirect behavior of the selected =request=
+backend. Use endpoints and redirects you trust.
+
+An invalid URL or invalid request options signal
+=oauth2-request-invalid-request= before token refresh. An invalid token
+object, failed refresh, or a missing or unusable access token signals
+=oauth2-request-token-error= before API dispatch. Both conditions inherit
+from =oauth2-request-error= and =user-error=, so callers can catch them
+together or separately. Refresh errors omit provider details and token
+values. Successful dispatch, API errors and callbacks follow =request=
 semantics. Avoid logging the entire response object, which includes request
 headers.
 
 ** oauth2-request-synchronously (token url &rest args)
 
-Make a synchronous OAuth2-authenticated HTTP request. Same arguments as =oauth2-request=.
+Make a synchronous OAuth2-authenticated HTTP request. Same arguments as
+=oauth2-request=; this entry point forces =:sync= to =t=.
 
 * Contributing
 
@@ -123,7 +145,9 @@ Contributions are welcome. Please feel free to submit issues and pull requests.
    export PATH="$HOME/.keg/bin:$PATH"
    #+end_src
 
-2. Run tests:
+2. Run the ERT tests. They stub token refresh and API dispatch; no OAuth
+   account, token store, or API service is needed. Keg may fetch package
+   dependencies if they are not already installed:
    #+begin_src shell
    make test
    #+end_src

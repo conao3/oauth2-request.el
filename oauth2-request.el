@@ -44,7 +44,6 @@
 
 ;;; Code:
 
-(require 'gv)
 (require 'oauth2)
 (require 'request)
 (require 'url-parse)
@@ -52,62 +51,114 @@
 (defgroup oauth2-request nil
   "OAuth2 `request' package interface."
   :group 'convenience
-  :link '(url-link :tag "Github" "https://github.com/conao3/oauth2-request.el"))
+  :link '(url-link :tag "GitHub" "https://github.com/conao3/oauth2-request.el"))
 
-;; Included at Emacs-27.2
-(defalias 'oauth2-request-plist-get #'plist-get)
-(gv-define-expander oauth2-request-plist-get
-  (lambda (do plist prop)
-    (macroexp-let2 macroexp-copyable-p key prop
-      (gv-letplace (getter setter) plist
-        (macroexp-let2 nil p `(cdr (plist-member ,getter ,key))
-          (funcall do
-                   `(car ,p)
-                   (lambda (val)
-                     `(if ,p
-                          (setcar ,p ,val)
-                        ,(funcall setter `(cons ,key (cons ,val ,getter)))))))))))
+(defcustom oauth2-request-require-https nil
+  "When non-nil, require HTTPS for the initial API request URL.
+The default permits HTTP for compatibility.  This option does not change
+the redirect behavior of the selected `request' backend."
+  :type 'boolean)
+
+(define-error 'oauth2-request-error "OAuth2 request setup failed" 'user-error)
+(define-error 'oauth2-request-invalid-request "Invalid OAuth2 request"
+  'oauth2-request-error)
+(define-error 'oauth2-request-token-error "OAuth2 access token unavailable"
+  'oauth2-request-error)
+
+(defun oauth2-request--headers (args)
+  "Validate the keyword arguments ARGS and return their header alist."
+  (let (seen headers)
+    (while args
+      (unless (and (keywordp (car args)) (consp (cdr args)))
+        (signal 'oauth2-request-invalid-request '("Expected keyword/value pairs")))
+      (when (eq (car args) :headers)
+        (when seen
+          (signal 'oauth2-request-invalid-request '("Supply :headers at most once")))
+        (setq seen t headers (cadr args)))
+      (setq args (cddr args)))
+    (unless (proper-list-p headers)
+      (signal 'oauth2-request-invalid-request '("Expected a header alist")))
+    (let ((case-fold-search nil))
+      (dolist (header headers)
+        (unless (and (consp header)
+                     (stringp (car header))
+                     (string-match-p "\\`[!#$%&'*+.^_`|~0-9A-Za-z-]+\\'"
+                                     (car header)))
+          (signal 'oauth2-request-invalid-request '("Invalid HTTP header name")))
+        (when (string-equal (downcase (car header)) "authorization")
+          (signal 'oauth2-request-invalid-request
+                  '("Do not supply an Authorization header")))
+        (unless (and (stringp (cdr header))
+                     (not (string-match-p "[\0\r\n]" (cdr header))))
+          (signal 'oauth2-request-invalid-request '("Invalid HTTP header value")))))
+    headers))
+
+(defun oauth2-request--url-host (url)
+  "Validate API endpoint URL and return its hostname."
+  (let* ((parsed (and (stringp url)
+                      (not (string-match-p "[[:space:][:cntrl:]]" url))
+                      (url-generic-parse-url url)))
+         (scheme (and parsed (url-type parsed)))
+         (host (and parsed (url-host parsed))))
+    (unless (and host (not (equal host ""))
+                 (member scheme '("http" "https"))
+                 (not (url-user parsed)))
+      (signal 'oauth2-request-invalid-request
+              '("Use an absolute HTTP(S) URL without user information")))
+    (when (and oauth2-request-require-https (not (equal scheme "https")))
+      (signal 'oauth2-request-invalid-request '("The request URL must use HTTPS")))
+    host))
+
+(defun oauth2-request--access-token (token host)
+  "Return the refreshed Bearer access token from TOKEN for HOST."
+  (unless (oauth2-token-p token)
+    (signal 'oauth2-request-token-error '("Expected an oauth2-token")))
+  (let ((access-token
+         (condition-case nil
+             (let* ((oauth2-debug nil)
+                    (refreshed (oauth2-refresh-access token host)))
+               (when (oauth2-token-p refreshed)
+                 (let ((cache (oauth2-token-request-cache refreshed))
+                       (key (intern-soft host)))
+                   ;; A populated cache is per-host; the legacy slot may
+                   ;; belong to another entry and cannot be used as a fallback.
+                   (if cache
+                       (and key (plist-get (plist-get cache key) :access-token))
+                     (oauth2-token-access-token refreshed)))))
+           ;; Provider and transport errors may include sensitive response data.
+           (error (signal 'oauth2-request-token-error '("OAuth2 refresh failed")))))
+        (case-fold-search nil))
+    (unless (and (stringp access-token)
+                 (string-match-p "\\`[A-Za-z0-9._~+/-]+=*\\'" access-token))
+      (signal 'oauth2-request-token-error
+              '("OAuth2 did not provide a usable access token")))
+    access-token))
 
 ;;;###autoload
 (defun oauth2-request (token url &rest args)
   "Send an OAuth2-authenticated `request' to URL using TOKEN.
 TOKEN is an `oauth2-token'.  ARGS are keyword arguments to `request',
 except that the :headers alist cannot include Authorization.
-Signal a user error if no usable access token can be obtained.
-Return the response object from `request'."
+Signal an `oauth2-request-error' on invalid input or token acquisition
+failure.  Return the response object from `request'."
   (declare (indent 2))
-  (let ((headers (oauth2-request-plist-get args :headers))
-        (host (url-host (url-generic-parse-url url))))
-    (when (assoc-string "Authorization" headers t)
-      (user-error "Do not supply an Authorization header"))
-    (unless host
-      (user-error "The request URL must include a host"))
-    (let* ((oauth2-debug nil)
-           (refreshed (oauth2-refresh-access token host))
-           (access-token
-            (when refreshed
-              ;; The access-token slot may refer to a different host.
-              (or (plist-get
-                   (plist-get (oauth2-token-request-cache refreshed) (intern host))
-                   :access-token)
-                  (oauth2-token-access-token refreshed)))))
-      (unless (and (stringp access-token)
-                   (string-match-p "\\`[A-Za-z0-9._~+/-]+=*\\'" access-token))
-        (user-error "OAuth2 did not provide a usable access token"))
-      (setf (oauth2-request-plist-get args :headers)
-            (cons (cons "Authorization" (concat "Bearer " access-token))
-                  headers))
-      ;; The curl backend can log the complete Authorization header.
-      (let ((request-log-level -1)
-            (request-message-level -1))
-        (apply #'request url args)))))
+  (let* ((headers (oauth2-request--headers args))
+         (host (oauth2-request--url-host url))
+         (access-token (oauth2-request--access-token token host))
+         (settings (plist-put (copy-sequence args) :headers
+                              (cons (cons "Authorization"
+                                          (concat "Bearer " access-token))
+                                    headers)))
+         ;; The curl backend can log the complete Authorization header.
+         (request-log-level -1)
+         (request-message-level -1))
+    (apply #'request url settings)))
 
 ;;;###autoload
 (defun oauth2-request-synchronously (token url &rest args)
   "Send a synchronous OAuth2 request to URL using TOKEN.
 See `oauth2-request' for the supported keyword arguments ARGS."
-  (setf (oauth2-request-plist-get args :sync) t)
-  (apply #'oauth2-request token url args))
+  (apply #'oauth2-request token url :sync t args))
 
 (provide 'oauth2-request)
 
