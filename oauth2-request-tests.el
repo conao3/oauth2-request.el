@@ -194,4 +194,52 @@
            (failure (should-error (oauth2-request token oauth2-request-test-url))))
       (should (equal failure '(error "API dispatch failed"))))))
 
+(ert-deftest oauth2-request-integrates-with-oauth2-refresh ()
+  "Exercise the installed `oauth2-refresh-access' without network or GnuPG."
+  (let* ((directory (make-temp-file "oauth2-request-test" t))
+         (oauth2-token-file (expand-file-name "oauth2.plstore" directory))
+         (endpoint-calls 0)
+         endpoint-response)
+    (unwind-protect
+        (cl-letf (((symbol-function 'oauth2-make-access-request)
+                   (lambda (url _data)
+                     (should (equal url "https://login.example.test/token"))
+                     (cl-incf endpoint-calls)
+                     endpoint-response))
+                  ((symbol-function 'plstore-save) #'ignore)
+                  ((symbol-function 'request)
+                   (lambda (_url &rest args) (plist-get args :headers))))
+          (cl-flet ((token (timestamp)
+                      (make-oauth2-token
+                       :plstore-id "sample" :client-id "client"
+                       :client-secret "secret" :refresh-token "refresh"
+                       :token-url "https://login.example.test/token"
+                       :access-token "legacy-slot"
+                       :access-response (list (cons 'expires_in 3600))
+                       :request-cache
+                       (list 'api.example.test
+                             (list :access-token "cached"
+                                   :request-timestamp timestamp)))))
+            ;; An unexpired host entry needs no token endpoint request.
+            (should (equal (oauth2-request (token (time-convert nil 'integer))
+                               oauth2-request-test-url)
+                           '(("Authorization" . "Bearer cached"))))
+            (should (= endpoint-calls 0))
+            ;; An expired host entry is renewed once, then reused.
+            (setq endpoint-response '((access_token . "renewed")))
+            (let ((expired (token 0)))
+              (dotimes (_ 2)
+                (should (equal (oauth2-request expired oauth2-request-test-url)
+                               '(("Authorization" . "Bearer renewed")))))
+              (should (= endpoint-calls 1)))
+            ;; A rejected refresh never dispatches the expired token.
+            (cl-letf (((symbol-function 'request)
+                       #'oauth2-request-test-unexpected))
+              (dolist (reason '("invalid_grant" "temporarily_unavailable"))
+                (setq endpoint-response (list (cons 'error reason)))
+                (should-error (oauth2-request (token 0) oauth2-request-test-url)
+                              :type 'oauth2-request-token-error)))
+            (should (= endpoint-calls 3))))
+      (delete-directory directory t))))
+
 ;;; oauth2-request-tests.el ends here
