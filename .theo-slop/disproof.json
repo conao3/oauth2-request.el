@@ -1,0 +1,26 @@
+{
+  "stage": 2,
+  "audit_commit": "d5972e6e8a1a68a39b74530fc638c7e2d0323ce4",
+  "counts": {"survived": 2, "disproved": 0, "vetoed": 0},
+  "method": "Fresh Emacs 30.1 processes, oauth2 0.19, request 0.3.3, source ERT. All 12 passed at baseline and with each guard independently omitted in memory.",
+  "findings": [
+    {
+      "id": "T1",
+      "verdict": "survived",
+      "location": "oauth2-request-tests.el:102-109",
+      "evidence": "Without oauth2-request.el:88-90, all three nil values still signal oauth2-request-invalid-request at line 93. With sample as a string value, all three instead reach oauth2-request-token-error, while baseline rejects each name.",
+      "recommendation": "Use a valid string value for all three spellings."
+    },
+    {
+      "id": "T2",
+      "verdict": "survived",
+      "location": "oauth2-request-tests.el:171-176",
+      "evidence": "Omitting only oauth2-request.el:114-115 raised the refresh stub count for :not-a-token from zero to one. Line 129 translates ert-test-failed into the expected token error.",
+      "recommendation": "Count refresh calls and assert zero after should-error. Keep the dispatch failure stub."
+    }
+  ],
+  "public_api_changed": false,
+  "workflow_actions_lock_needed": false,
+  "victim_sleeps": 0,
+  "verified_speedups": 0
+}
