@@ -1,0 +1,15 @@
+Feature and customization group
+  oauth2-request
+
+Autoloaded functions returning the request response
+  (oauth2-request token url &rest args)
+  (oauth2-request-synchronously token url &rest args)  forces :sync t
+
+User option
+  oauth2-request-require-https  boolean, default nil, initial URL only
+
+Error hierarchy
+  user-error
+    oauth2-request-error
+      oauth2-request-invalid-request
+      oauth2-request-token-error

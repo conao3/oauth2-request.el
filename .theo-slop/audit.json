@@ -1,0 +1,24 @@
+{
+  "stage": 1,
+  "base": "cb85d1e2125920d4d7d69d4e4c6363136fe35099",
+  "reviewed": [".dir-locals.el", "oauth2-request.el", "oauth2-request-tests.el", "Keg", "Makefile"],
+  "findings": [
+    {
+      "id": "T1",
+      "location": "oauth2-request-tests.el:102-109",
+      "test": "oauth2-request-rejects-owned-header-before-refresh",
+      "issue": "Every name has a nil value. Value validation alone raises the expected condition.",
+      "check": "Substituting Accept for each name before validation still passes.",
+      "recommendation": "Use a valid string value in each case."
+    },
+    {
+      "id": "T2",
+      "location": "oauth2-request-tests.el:171-176",
+      "test": "oauth2-request-rejects-invalid-token-object-before-refresh",
+      "issue": "The refresh error handler can translate an unexpected ERT failure into the expected token error.",
+      "check": "An isolated test double calling refresh once and translating errors still passes.",
+      "recommendation": "Assert zero refresh calls after should-error."
+    }
+  ],
+  "no_findings": ["unconditionally passing tests", "redundant wrappers", "comments repeating code", "dead legacy paths", "duplicated logic", "fixed sleeps", "confirmed runtime bugs"]
+}
