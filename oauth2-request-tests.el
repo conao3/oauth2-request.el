@@ -105,7 +105,7 @@
             ((symbol-function 'request) #'oauth2-request-test-unexpected))
     (dolist (name '("Authorization" "authorization" "aUtHoRiZaTiOn"))
       (should-error (oauth2-request nil oauth2-request-test-url
-                      :headers (list (cons name nil)))
+                      :headers (list (cons name "sample")))
                     :type 'oauth2-request-invalid-request))))
 
 (ert-deftest oauth2-request-rejects-invalid-header-arguments ()
@@ -169,11 +169,13 @@
                     :type 'oauth2-request-token-error))))
 
 (ert-deftest oauth2-request-rejects-invalid-token-object-before-refresh ()
-  (cl-letf (((symbol-function 'oauth2-refresh-access)
-             #'oauth2-request-test-unexpected)
-            ((symbol-function 'request) #'oauth2-request-test-unexpected))
-    (should-error (oauth2-request :not-a-token oauth2-request-test-url)
-                  :type 'oauth2-request-token-error)))
+  (let ((calls 0))
+    (cl-letf (((symbol-function 'oauth2-refresh-access)
+               (lambda (token _host) (cl-incf calls) token))
+              ((symbol-function 'request) #'oauth2-request-test-unexpected))
+      (should-error (oauth2-request :not-a-token oauth2-request-test-url)
+                    :type 'oauth2-request-token-error)
+      (should (= calls 0)))))
 
 (ert-deftest oauth2-request-reports-refresh-errors-without-provider-data ()
   (cl-letf (((symbol-function 'oauth2-refresh-access)
