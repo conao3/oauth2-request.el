@@ -1,170 +1,78 @@
-#+author: Naoya Yamashita
-
+#+author: conao3
 #+html: <p align="center"><img src="docs/assets/banner.png" alt="oauth2-request.el: Make OAuth2 authenticated HTTP requests from Emacs" width="880"></p>
-
 #+html: <p align="center"><strong>Make OAuth2 authenticated HTTP requests from Emacs</strong></p>
-
 #+html: <p align="center"><a href="https://github.com/conao3/oauth2-request.el/actions/workflows/test.yml"><img src="https://github.com/conao3/oauth2-request.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/oauth2-request.el"><img src="https://img.shields.io/static/v1?label=elispore&amp;message=oauth2-request.el&amp;color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/oauth2-request.el" alt="License"></a> <a href="oauth2-request.el"><img src="https://img.shields.io/badge/Emacs-27.1%2B-7F5AB6" alt="Emacs 27.1+"></a> <a href="https://github.com/conao3/oauth2-request.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/oauth2-request.el?style=flat" alt="GitHub stars"></a></p>
-
-#+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#api-reference">API Reference</a> | <a href="#license">License</a></p>
-
+#+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#api">API</a> | <a href="#license">License</a></p>
 #+html: <h1>oauth2-request.el</h1>
 
-An Emacs package that combines [[https://elpa.gnu.org/packages/oauth2.html][oauth2]] and [[https://github.com/tkf/emacs-request][request]] to provide a straightforward interface for making authenticated HTTP requests to OAuth2-protected APIs.
-
-* Features
-
-- Seamless integration of OAuth2 authentication with the request library
-- Automatic token refresh handling
-- Both asynchronous and synchronous request methods
-- Pass through request library options (headers, params, data, etc.)
-- Optional HTTPS requirement and separate errors for invalid requests and token failures
-
-* Requirements
-
-- Emacs 27.1 or later
-- [[https://elpa.gnu.org/packages/oauth2.html][oauth2]] (0.18.4+)
-- [[https://github.com/tkf/emacs-request][request]] (0.3.3+)
+Calling OAuth2-protected HTTP APIs from Emacs requires wiring =oauth2= token storage into =request= manually, attaching bearer headers on every call, and refreshing expired tokens before dispatch.
+=oauth2-request.el= combines =oauth2= (plstore-backed token acquisition and refresh) with =request= so callers pass a token and URL directly.
 
 * Installation
 
-** Using leaf.el
+Requires Emacs 27.1+, =oauth2= 0.18.4+, and =request= 0.3.3+.
+=oauth2-request= is available on MELPA.
+
+Install with =leaf=:
 
 #+begin_src emacs-lisp
-(leaf oauth2-request :ensure t)
+(leaf oauth2-request
+  :ensure t)
 #+end_src
 
-** Using use-package
+Or install interactively with =package.el=:
 
-#+begin_src emacs-lisp
-(use-package oauth2-request :ensure t)
-#+end_src
-
-** Manual Installation
-
-Clone this repository and add it to your load-path:
-
-#+begin_src emacs-lisp
-(add-to-list 'load-path "/path/to/oauth2-request.el")
-(require 'oauth2-request)
+#+begin_src text
+M-x package-install RET oauth2-request RET
 #+end_src
 
 * Usage
 
-** Step 1: Obtain an OAuth2 Token
+** 1. Acquire and store an OAuth2 token
 
-Use the =oauth2= package to authenticate and store your token. Supply the
-authorization URL, token URL, scope, and registered redirect URI from your
-provider. Use the API hostname when acquiring the token so requests to that
-host can reuse it until it expires.
+Create a token with =oauth2-auth-and-store= from =oauth2=.
+Read the client secret from an environment variable so credentials stay out of =init.el=:
 
 #+begin_src emacs-lisp
-(setq my-token
-      (oauth2-auth-and-store "https://login.example.com/authorize"
-                             "https://login.example.com/token"
-                             "read"
-                             "YOUR-CLIENT-ID"
-                             (getenv "OAUTH_CLIENT_SECRET")
-                             "https://app.example.com/callback"
-                             nil nil "api.example.com" t))
+(require 'oauth2)
+(require 'oauth2-request)
+
+(defvar my-api-token
+  (oauth2-auth-and-store
+   "https://auth.example.com/authorize"
+   "https://auth.example.com/token"
+   "read:data"
+   (getenv "MY_OAUTH_CLIENT_ID")
+   (getenv "MY_OAUTH_CLIENT_SECRET")))
 #+end_src
 
-Keep the client secret outside your Emacs configuration. The =oauth2=
-package manages the token store and its encryption through =plstore=.
+** 2. Send an authenticated request
 
-** Step 2: Make Authenticated Requests
-
-Use =oauth2-request= for asynchronous requests:
+Pass the token and target URL to =oauth2-request= along with standard =request= keyword arguments:
 
 #+begin_src emacs-lisp
-(oauth2-request my-token "https://api.example.com/endpoint"
-  :success (lambda (&rest result)
-             (message "Response: %s" (plist-get result :data))))
+(oauth2-request
+ my-api-token
+ "https://api.example.com/endpoint"
+ :type "GET"
+ :parser #'json-read
+ :success (cl-function
+           (lambda (&key data &allow-other-keys)
+             (message "Response: %S" data))))
 #+end_src
 
-Use =oauth2-request-synchronously= for synchronous requests:
+Before dispatching, =oauth2-request= checks token expiration and refreshes the token when needed, injects the =Authorization: Bearer= header, and rejects caller-supplied =Authorization= headers to prevent accidental overrides.
 
-#+begin_src emacs-lisp
-(oauth2-request-synchronously my-token "https://api.example.com/endpoint"
-  :type "POST"
-  :data (json-encode '((key . "value")))
-  :headers '(("Content-Type" . "application/json")))
-#+end_src
+* API
 
-* API Reference
-
-** oauth2-request (token url &rest args)
-
-Make an asynchronous OAuth2-authenticated HTTP request.
-
-- =token= - An =oauth2-token= object from =oauth2-auth-and-store=
-- =url= - The API endpoint URL
-- =args= - Any arguments accepted by the =request= function
-
-Use an absolute HTTP(S) URL without embedded credentials. The wrapper adds
-the Bearer =Authorization= header and rejects a caller-supplied header with
-that name, regardless of case. Supply =:headers= at most once, as an alist
-with string names and values. The wrapper does not modify your headers or
-keyword arguments.
-
-Use HTTPS for endpoints carrying real tokens. To disallow HTTP for the
-initial API URL, set =oauth2-request-require-https= to =t=:
-
-#+begin_src emacs-lisp
-(setq oauth2-request-require-https t)
-#+end_src
-
-This option does not change the redirect behavior of the selected =request=
-backend. Use endpoints and redirects you trust.
-
-An invalid URL or invalid request options signal
-=oauth2-request-invalid-request= before token refresh. An invalid token
-object, failed refresh, or a missing or unusable access token signals
-=oauth2-request-token-error= before API dispatch. Both conditions inherit
-from =oauth2-request-error= and =user-error=, so callers can catch them
-together or separately. Refresh errors omit provider details and token
-values. Successful dispatch, API errors and callbacks follow =request=
-semantics. Avoid logging the entire response object, which includes request
-headers.
-
-** oauth2-request-synchronously (token url &rest args)
-
-Make a synchronous OAuth2-authenticated HTTP request. Same arguments as
-=oauth2-request=; this entry point forces =:sync= to =t=.
-
-* Contributing
-
-Contributions are welcome. Please feel free to submit issues and pull requests.
-
-** Development Setup
-
-1. Install [[https://github.com/conao3/keg][keg]]:
-   #+begin_src shell
-   cd ~/
-   git clone https://github.com/conao3/keg .keg
-   export PATH="$HOME/.keg/bin:$PATH"
-   #+end_src
-
-2. Run the ERT tests. They stub token refresh and API dispatch; no OAuth
-   account, token store, or API service is needed. Keg may fetch package
-   dependencies if they are not already installed:
-   #+begin_src shell
-   make test
-   #+end_src
-
-** Workflow
-
-#+begin_src shell
-git checkout -b your-feature-branch
-# Make your changes
-make test
-git commit -am "Add your feature"
-git push origin your-feature-branch
-# Open a pull request
-#+end_src
+- =oauth2-request token url &rest args=: Send an asynchronous OAuth2-authenticated HTTP request via =request=.
+- =oauth2-request-synchronously token url &rest args=: Send a synchronous OAuth2-authenticated HTTP request and wait for completion.
+- =oauth2-request-require-https=: Custom option (boolean) that enforces HTTPS URLs before transmitting bearer tokens.
+- Error symbols:
+  - =oauth2-request-error=: Parent error condition for package errors.
+  - =oauth2-request-invalid-request=: Signaled for invalid URLs or caller-supplied =Authorization= headers.
+  - =oauth2-request-token-error=: Signaled when token acquisition or refresh fails.
 
 * License
 
-GPL-3.0. See [[https://github.com/conao3/oauth2-request.el/blob/master/LICENSE][LICENSE]] for details.
-
-Copyright (c) Naoya Yamashita ([[https://github.com/conao3][conao3]])
+Licensed under the GNU General Public License v3.0. See [[file:LICENSE][LICENSE]] for details.
